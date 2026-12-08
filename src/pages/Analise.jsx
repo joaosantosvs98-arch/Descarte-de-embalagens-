@@ -5,7 +5,7 @@ import { loadCadastros, loadPeriodo, mesAtual, useAsync } from '../data';
 import { Erro, Loading, MesPicker, useMes } from '../ui';
 import IaPanel from './IaPanel';
 
-const W = '#7a1c2c', W2 = '#c2475a', W3 = '#e3a2ad';
+const W = '#1f3a5f', W2 = '#4a6fa5', W3 = '#b9c9dd';
 const k = (v) => (v >= 1000 ? `${(v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil` : num(v));
 const shiftKey = (key, d) => { const [y, m] = key.split('-').map(Number); const dt = new Date(y, m - 1 + d, 1); return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}`; };
 const curto = (key) => { const [y, m] = key.split('-').map(Number); return `${MESES[m - 1].slice(0, 3)}/${String(y).slice(2)}`; };
