@@ -4,7 +4,7 @@ import { brl, evolucao, nomeMes, num, pct, rateio, resumoMotivo, totaisPorEmbala
 import { loadCadastros, loadMes, useAsync } from '../data';
 import { Erro, Loading, MesPicker, useMes } from '../ui';
 
-const W = '#1f3a5f', W2 = '#4a6fa5', GOLD = '#d08a2c', GRAY = '#9aa3ad';
+const W = '#7a1c2c', W2 = '#c2475a', GOLD = '#d08a2c', GRAY = '#9a8f91';
 const k = (v) => (v >= 1000 ? `${(v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil` : num(v));
 
 function Kpi({ label, value, sub, tone }) {
