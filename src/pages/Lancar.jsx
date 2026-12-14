@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../supabase';
-import { brl, dataBR, monthRange, num, pad, precoVigente } from '../calc';
+import { brl, dataBR, ehDiaProducao, monthRange, num, pad, precoVigente } from '../calc';
 import { errMsg, hojeISO, loadCadastros, useAsync } from '../data';
 import { ConfirmButton, Erro, Loading, Toast } from '../ui';
 
@@ -84,7 +84,7 @@ export default function Lancar() {
       <div className="card">
         <div className="datebar">
           <button className="btn" onClick={() => setData(addDia(data, -1))}>‹</button>
-          <label className="date"><input type="date" defaultValue={data} key={data} min="2000-01-01" max="2100-12-31" onBlur={(e) => valida(e.target.value) && e.target.value !== data && setData(e.target.value)} onChange={(e) => { const v = e.target.value; if (valida(v) && (e.nativeEvent?.inputType === undefined || e.nativeEvent?.inputType === 'insertReplacementText')) setData(v); }} /><small>{dataBR(data)} · {DIAS[dow]}{ehFeriado ? ` · feriado (${ehFeriado.descricao || ''})` : dow === 0 ? ' · sem produção' : ''}</small></label>
+          <label className="date"><input type="date" defaultValue={data} key={data} min="2000-01-01" max="2100-12-31" onBlur={(e) => valida(e.target.value) && e.target.value !== data && setData(e.target.value)} onChange={(e) => { const v = e.target.value; if (valida(v) && (e.nativeEvent?.inputType === undefined || e.nativeEvent?.inputType === 'insertReplacementText')) setData(v); }} /><small>{dataBR(data)} · {DIAS[dow]}{ehFeriado ? ` · feriado (${ehFeriado.descricao || ''})` : !ehDiaProducao(data, cad.data.feriados.map((f) => f.data)) ? ' · sem produção' : ''}</small></label>
           <button className="btn" onClick={() => setData(addDia(data, 1))}>›</button>
         </div>
         {exist && Object.keys(exist).length > 0 && <div className="alert ok tiny">Este dia já tem lançamento — você está editando.</div>}

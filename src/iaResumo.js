@@ -1,6 +1,6 @@
 // Monta o contexto compacto que vai para a IA (Análise com IA).
 // Usado no app (Analise.jsx) e no script de teste (scripts/ia-teste.mjs).
-import { evolucao, rateio, monthRange, diasProducao, pad } from './calc.js';
+import { evolucao, rateio, monthRange, diasProducao, ehDiaProducao, pad } from './calc.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const DOW = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
@@ -54,7 +54,7 @@ function resumoMes(key, diario, pso, emb, motMap, fMap, feriados) {
   for (let d = 1; d <= nd; d++) {
     const iso = `${key}-${pad(d)}`;
     if (iso >= hoje) break;
-    if (new Date(y, m - 1, d).getDay() !== 0 && !ferSet.has(iso) && !dias[iso]) faltando.push(iso);
+    if (ehDiaProducao(iso, ferSet) && !dias[iso]) faltando.push(iso);
   }
 
   return {
@@ -79,7 +79,7 @@ export function montarContextoIA(meses, cad) {
     empresa: 'Frigorífico (setor de embalagem a vácuo, desossa). Descarte = embalagens plásticas perdidas/retrabalho.',
     hoje: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Belem' }).format(new Date()),
     observacoes: [
-      'Produção de segunda a sábado; domingos e feriados não contam.',
+      'Produção de segunda a sábado até 13/12/2026; a partir de 14/12/2026, escala 5x2 de segunda a sexta, com sábado e domingo de folga. Sábados a partir de 14/12/2026, domingos e feriados não contam como dia de produção.',
       'PSO = peças avaliadas com problema na embalagem (corte, motivo, tamanho). O custo por motivo/corte é RATEADO por dia: o descarte de cada dia e tamanho vai para as linhas PSO do mesmo dia e tamanho, proporcional às peças (dia sem PSO usa a proporção do mês).',
       'Em outubro a maioria das linhas PSO não tem data; em novembro todas têm.',
     ],

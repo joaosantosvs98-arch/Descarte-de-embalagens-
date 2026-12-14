@@ -6,7 +6,7 @@ Vite + React + Recharts + SheetJS · Supabase (projeto `scalameat`, tabelas `des
 Endereço: https://descarte-mercurio.vercel.app
 
 ## Telas
-- **Painel** – Evolução do Mês: KPIs, alertas (último dia vs média ±15%, tendência 5×5 ±5%), projeção (seg–sáb menos feriados),
+- **Painel** – Evolução do Mês: KPIs, alertas (último dia vs média ±15%, tendência 5×5 ±5%), projeção (dias de produção menos feriados; seg–sáb até 13/12/2026 e seg–sex a partir de 14/12/2026, escala 5x2),
   gráficos custo diário × média móvel 3 dias e acumulado × ritmo projetado, tabela por tamanho, dia a dia. Exportar Excel / Imprimir.
 - **Lançar** (admin) – data + quantidade por tamanho; cada tamanho vem com o fornecedor atual e um seletor para trocar no dia (um fornecedor por tamanho por dia); editar/apagar dia.
 - **PSO** – ocorrências (corte, tamanho, motivo, peças), Resumo por motivo, Rateio por tamanho × motivo, Rateio de descartes.

@@ -235,7 +235,7 @@ export default function Cadastros() {
       <Lista titulo="Cortes de carne" tabela="descarte_corte" itens={cad.data.cortes} {...common} campos={[{ k: 'nome', ph: 'Novo corte', req: true }]} novo={{ nome: '' }} />
       <Lista titulo="Feriados (sem produção)" tabela="descarte_feriado" idKey="data" ativo={false} itens={cad.data.feriados} {...common}
         campos={[{ k: 'data', type: 'date', req: true, fmt: (d) => d.split('-').reverse().join('/') }, { k: 'descricao', ph: 'Descrição' }]} novo={{ data: '', descricao: '' }} />
-      <p className="tiny muted pad-x">Domingos já são contados como dia sem produção. Os feriados entram na projeção do mês.</p>
+      <p className="tiny muted pad-x">Sábados a partir de 14/12/2026 (escala 5x2) e domingos já são contados como dia sem produção. Os feriados entram na projeção do mês.</p>
       <Toast msg={toast?.m} kind={toast?.k} onDone={() => setToast(null)} />
     </div>
   );

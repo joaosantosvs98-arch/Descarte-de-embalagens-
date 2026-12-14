@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../supabase';
 import { useAuth } from '../auth';
 import { hojeISO, loadCadastros, useAsync, errMsg } from '../data';
-import { dataBR, num } from '../calc';
+import { dataBR, ehDiaProducao, num } from '../calc';
 import { Erro, Loading } from '../ui';
 
 const vazio = () => ({ inicial: '', abastecimento: '', horario_abastecimento: '', sobra: '' });
@@ -91,7 +91,7 @@ export default function Reprocesso() {
 
       <div className="card">
         <div className="grid2">
-          <label>Data<input type="date" value={data} max={hojeISO()} onChange={(e) => e.target.value && setData(e.target.value)} /><small className="muted">Data: {dataBR(data)}</small></label>
+          <label>Data<input type="date" value={data} max={hojeISO()} onChange={(e) => e.target.value && setData(e.target.value)} /><small className="muted">Data: {dataBR(data)}{(() => { const fer = (cad.data?.feriados || []).find((f) => f.data === data); return fer ? ` · feriado (${fer.descricao || ''})` : cad.data && !ehDiaProducao(data, cad.data.feriados.map((f) => f.data)) ? ' · sem produção' : ''; })()}</small></label>
           <label>Turno<select value={turno} onChange={(e) => setTurno(Number(e.target.value))}><option value={1}>1º turno</option><option value={2}>2º turno</option></select></label>
           <label>Início<input type="time" value={cab.inicio} onChange={(e) => setCab({ ...cab, inicio: e.target.value })} /></label>
           <label>Término<input type="time" value={cab.termino} onChange={(e) => setCab({ ...cab, termino: e.target.value })} /></label>

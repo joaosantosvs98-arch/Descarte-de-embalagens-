@@ -80,7 +80,7 @@ export default function Painel() {
             <Kpi label="Média por dia" value={brl(ev.media)} />
             <Kpi label="Pior dia" value={`Dia ${ev.pior.dia}`} sub={brl(ev.pior.custo)} tone="badk" />
             <Kpi label="Melhor dia" value={`Dia ${ev.melhor.dia}`} sub={brl(ev.melhor.custo)} tone="goodk" />
-            <Kpi label="Projeção fim do mês" value={brl(ev.projCusto)} sub={`${num(ev.projEmb)} embalagens · ${ev.prodMes} dias seg–sáb`} tone="main2" />
+            <Kpi label="Projeção fim do mês" value={brl(ev.projCusto)} sub={`${num(ev.projEmb)} embalagens · ${ev.prodMes} dias de produção`} tone="main2" />
           </div>
 
           <div className="card">
@@ -161,7 +161,7 @@ export default function Painel() {
               <tbody>
                 {ev.tabela.map((d) => (
                   <tr key={d.dia} className={d.custo === null ? (d.producao ? 'vazio' : 'folga') : ''}>
-                    <td>{d.dia}{!d.producao && <small className="muted"> {new Date(mes + '-' + String(d.dia).padStart(2, '0') + 'T12:00').getDay() === 0 ? 'dom' : 'fer'}</small>}</td>
+                    <td>{d.dia}{!d.producao && <small className="muted"> {d.feriado ? 'fer' : new Date(mes + '-' + String(d.dia).padStart(2, '0') + 'T12:00').getDay() === 6 ? 'sáb' : 'dom'}</small>}</td>
                     <td className="r">{d.emb === null ? '' : num(d.emb)}</td>
                     <td className="r">{d.custo === null ? '' : brl(d.custo)}</td>
                     <td className="r">{d.acumulado === null ? '' : brl(d.acumulado)}</td>

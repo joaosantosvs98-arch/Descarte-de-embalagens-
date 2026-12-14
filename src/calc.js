@@ -8,14 +8,29 @@ export const monthRange = (key) => {
   return { y, m, first: `${key}-01`, last: `${key}-${pad(daysInMonth(y, m))}`, nd: daysInMonth(y, m) };
 };
 
-// Dias de produção (seg–sáb, sem feriados) entre o dia 1 e o dia `ate` do mês — NETWORKDAYS.INTL(...;"0000001";feriados)
+// Escala 5x2 a partir de 14/12/2026: produção de segunda a sexta, sábado e domingo de folga.
+// Antes dessa data o sábado contava como dia de produção (preserva o histórico já lançado).
+export const ESCALA_5X2_DESDE = '2026-12-14';
+
+// Um dia é de produção se não for domingo, não for feriado cadastrado e
+// não for sábado a partir de 14/12/2026 (escala 5x2).
+export function ehDiaProducao(iso, feriados = []) {
+  const fer = feriados instanceof Set ? feriados : new Set(feriados);
+  if (fer.has(iso)) return false;
+  const dow = new Date(iso + 'T12:00').getDay();
+  if (dow === 0) return false;
+  if (dow === 6 && iso >= ESCALA_5X2_DESDE) return false;
+  return true;
+}
+
+// Dias de produção entre o dia 1 e o dia `ate` do mês, sem feriados
+// (seg–sáb até 13/12/2026; seg–sex a partir de 14/12/2026, escala 5x2).
 export function diasProducao(y, m, ate, feriados = []) {
   const fer = new Set(feriados);
   let n = 0;
   for (let d = 1; d <= ate; d++) {
-    const dt = new Date(y, m - 1, d);
     const iso = `${y}-${pad(m)}-${pad(d)}`;
-    if (dt.getDay() !== 0 && !fer.has(iso)) n++;
+    if (ehDiaProducao(iso, fer)) n++;
   }
   return n;
 }
@@ -67,7 +82,8 @@ export function evolucao(key, diario, feriados = [], { alertaDia = 0.15, alertaT
       vs,
       sinal: vs === null ? '' : vs > alertaDia ? 'alto' : vs < -alertaDia ? 'baixo' : 'normal',
       ritmo: media * diasProducao(y, m, d.dia, ferMes),
-      producao: new Date(y, m - 1, d.dia).getDay() !== 0 && !ferMes.includes(`${key}-${pad(d.dia)}`),
+      producao: ehDiaProducao(`${key}-${pad(d.dia)}`, ferMes),
+      feriado: ferMes.includes(`${key}-${pad(d.dia)}`),
     };
   });
 
