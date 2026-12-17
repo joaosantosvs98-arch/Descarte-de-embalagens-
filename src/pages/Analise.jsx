@@ -159,6 +159,7 @@ export default function Analise() {
       return { id: e.id, tamanho: e.tamanho, q, c, unit: q ? c / q : 0, forn: [...new Set(l.map((r) => fMap[r.fornecedor_id]?.nome || '—'))].join(' / ') };
     }).filter(Boolean);
     const q = tam.reduce((t, x) => t + x.q, 0), c = tam.reduce((t, x) => t + x.c, 0);
+    const psoMes = dados.data.pso.filter((p) => p.mes && p.mes.startsWith(mes));
     const psoDia = psoMes.filter((p) => p.data === iso);
     // peça que mais voltou: real se houver PSO com data do dia, senão estimada
     let pecaReal = null;
@@ -169,7 +170,6 @@ export default function Analise() {
       const [mn, mq] = Object.entries(t.mot).sort((a, b) => b[1] - a[1])[0];
       pecaReal = { nome: t.nome, pecas: t.pecas, motivo: mn, motPecas: mq };
     }
-    const pecasEst = Object.values(estC).map((o) => ({ ...o, top: Object.values(o.mot).sort((a, b) => b.c - a.c)[0] })).sort((a, b) => b.c - a.c);
     const dow = new Date(`${iso}T12:00`).getDay();
     const mesmoDow = R.lanc.filter((x) => new Date(`${mes}-${pad(x.dia)}T12:00`).getDay() === dow && x.dia !== diaAtivo);
     const ord = [...R.lanc].sort((a, b) => b.custo - a.custo).findIndex((x) => x.dia === diaAtivo) + 1;
