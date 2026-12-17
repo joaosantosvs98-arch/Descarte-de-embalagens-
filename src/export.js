@@ -13,7 +13,7 @@ export function exportarMes(mes, cad, dados) {
   const emb = Object.fromEntries(embalagens.map((e) => [e.id, e]));
   const mot = Object.fromEntries(motivos.map((m) => [m.id, m]));
   const ev = evolucao(mes, diario, feriados.map((f) => f.data));
-  const rat = rateio(pso, diario);
+  const rat = rateio(pso, diario, dados.psoHistorico || []);
   const tot = totaisPorEmbalagem(diario);
   const wb = XLSX.utils.book_new();
   const add = (nome, aoa, cols) => { const ws = XLSX.utils.aoa_to_sheet(aoa); if (cols) ws['!cols'] = cols.map((w) => ({ wch: w })); XLSX.utils.book_append_sheet(wb, ws, nome); };
@@ -76,26 +76,28 @@ export function exportarMes(mes, cad, dados) {
   ], [24, 11, 16, 34, 18, 18, 18]);
 
   add('Rateio de Descartes', [
-    ['Corte Avaliado', 'Tamanho Embalagem', 'Motivo / Causa da Não Conformidade', 'Quantidade de Descartes Rateados', 'Custo Total Rateado (R$)'],
-    ...rat.map((r) => [r.corte, emb[r.embalagem_id]?.tamanho, mot[r.motivo_id]?.nome, r2(r.qtdRateada), r2(r.custoRateado)]),
-    ...(rat.semPso || []).map((x) => ['—', emb[x.embalagem_id]?.tamanho, 'Sem PSO', r2(x.qtd), r2(x.custo)]),
-    ['TOTAL MENSAL RATEADO', null, null, r2(rat.reduce((s, r) => s + r.qtdRateada, 0) + (rat.semPso || []).reduce((s, x) => s + x.qtd, 0)), r2(rat.reduce((s, r) => s + r.custoRateado, 0) + (rat.semPso || []).reduce((s, x) => s + x.custo, 0))],
-  ], [24, 16, 34, 28, 22]);
+    ['Corte Avaliado', 'Tamanho Embalagem', 'Motivo / Causa da Não Conformidade', 'Registrado (emb.)', 'Estimado (emb.)', 'Total (emb.)', 'Custo Total (R$)'],
+    ...rat.filter((r) => r.qtdRegistrada > 0.001).map((r) => [r.corte, emb[r.embalagem_id]?.tamanho, mot[r.motivo_id]?.nome, r2(r.qtdRegistrada), 0, r2(r.qtdRegistrada), r2(r.custoRegistrado)]),
+    ...(rat.estimados || []).map((x) => [x.corte, emb[x.embalagem_id]?.tamanho, mot[x.motivo_id]?.nome, 0, r2(x.qtd), r2(x.qtd), r2(x.custo)]),
+    ...(rat.semPso || []).map((x) => ['—', emb[x.embalagem_id]?.tamanho, 'Sem classificação', 0, 0, r2(x.qtd), r2(x.custo)]),
+    ['TOTAL MENSAL', null, null, r2(rat.reduce((s, r) => s + r.qtdRegistrada, 0)), r2((rat.estimados || []).reduce((s, x) => s + x.qtd, 0)), r2(rat.reduce((s, r) => s + r.qtdRegistrada, 0) + (rat.estimados || []).reduce((s, x) => s + x.qtd, 0) + (rat.semPso || []).reduce((s, x) => s + x.qtd, 0)), r2(rat.reduce((s, r) => s + r.custoRegistrado, 0) + (rat.estimados || []).reduce((s, x) => s + x.custo, 0) + (rat.semPso || []).reduce((s, x) => s + x.custo, 0))],
+    [], ['Estimado pela média dos motivos dos dias anteriores quando o PSO do dia é pequeno ou não existe.'],
+  ], [24, 16, 34, 16, 16, 14, 18]);
 
   const res = resumoMotivo(rat, motivos);
   add('Resumo por Motivo', [
-    ['Motivo / Causa da Não Conformidade', 'Nº de Ocorrências', '% do Total de Ocorrências', 'Custo Rateado Descarte (R$)'],
-    ...res.map((r) => [r.motivo, r.ocorrencias, P(r.pct), r2(r.custo)]),
-    ...((rat.semPso || []).length ? [['Sem PSO', null, null, r2(rat.semPso.reduce((s, x) => s + x.custo, 0))]] : []),
-    ['TOTAL GERAL', rat.length, P(rat.length ? 1 : 0), r2(res.reduce((s, r) => s + r.custo, 0) + (rat.semPso || []).reduce((s, x) => s + x.custo, 0))],
-  ], [34, 16, 22, 24]);
+    ['Motivo / Causa da Não Conformidade', 'Nº de Ocorrências', 'Total (emb.)', 'Registrado (emb.)', 'Estimado (emb.)', 'Custo (R$)'],
+    ...res.map((r) => [r.motivo, r.ocorrencias, r2(r.qtd), r2(r.qtdRegistrada), r2(r.qtdEstimada), r2(r.custo)]),
+    ...((rat.semPso || []).length ? [['Sem classificação', null, r2(rat.semPso.reduce((s, x) => s + x.qtd, 0)), 0, 0, r2(rat.semPso.reduce((s, x) => s + x.custo, 0))]] : []),
+    ['TOTAL GERAL', rat.length, r2(res.reduce((s, r) => s + r.qtd, 0) + (rat.semPso || []).reduce((s, x) => s + x.qtd, 0)), r2(res.reduce((s, r) => s + r.qtdRegistrada, 0)), r2(res.reduce((s, r) => s + r.qtdEstimada, 0)), r2(res.reduce((s, r) => s + r.custo, 0) + (rat.semPso || []).reduce((s, x) => s + x.custo, 0))],
+  ], [34, 16, 14, 16, 16, 18]);
 
   const tm = rateioTamanhoMotivo(rat, emb, mot);
   add('Rateio Tamanho e Motivo', [
-    ['Tamanho Embalagem', 'Motivo / Causa da Não Conformidade', 'Quantidade de Descartes', 'Custo Total (R$)'],
-    ...tm.map((r) => [r.tamanho, r.motivo, Math.round(r.qtd), r2(r.custo)]),
-    ...(rat.semPso || []).map((x) => [emb[x.embalagem_id]?.tamanho, 'Sem PSO', Math.round(x.qtd), r2(x.custo)]),
-  ], [16, 34, 22, 16]);
+    ['Tamanho Embalagem', 'Motivo / Causa da Não Conformidade', 'Total (emb.)', 'Registrado (emb.)', 'Estimado (emb.)', 'Custo Total (R$)'],
+    ...tm.map((r) => [r.tamanho, r.motivo, r2(r.qtd), r2(r.qtdRegistrada), r2(r.qtdEstimada), r2(r.custo)]),
+    ...(rat.semPso || []).map((x) => [emb[x.embalagem_id]?.tamanho, 'Sem classificação', r2(x.qtd), 0, 0, r2(x.custo)]),
+  ], [16, 34, 14, 16, 16, 18]);
 
   add('Tabelas Base', [
     ['Tamanho Embalagem', 'Valor Unitário (R$)', '', 'Motivos / Causas'],

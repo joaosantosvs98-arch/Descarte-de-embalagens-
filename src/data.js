@@ -17,11 +17,16 @@ export async function loadCadastros() {
 
 export async function loadMes(key) {
   const { first, last } = monthRange(key);
-  const [diario, pso] = await Promise.all([
+  const [y, m] = key.split('-').map(Number);
+  const ant = new Date(y, m - 2, 1);
+  const mesAnt = `${ant.getFullYear()}-${String(ant.getMonth() + 1).padStart(2, '0')}-01`;
+  const [diario, pso, psoHistorico] = await Promise.all([
     fetchAll(() => supabase.from('descarte_diario').select('id,data,embalagem_id,fornecedor_id,quantidade,valor_unitario').gte('data', first).lte('data', last).order('data')),
     fetchAll(() => supabase.from('descarte_pso').select('*').eq('mes', first).order('ordem').order('created_at')),
+    // PSO do mês anterior: histórico p/ estimar os primeiros dias do mês
+    fetchAll(() => supabase.from('descarte_pso').select('*').eq('mes', mesAnt).order('ordem').order('created_at')),
   ]);
-  return { diario, pso };
+  return { diario, pso, psoHistorico };
 }
 
 export function useAsync(fn, deps) {

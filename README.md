@@ -20,7 +20,7 @@ Endereço: https://descarte-mercurio.vercel.app
   Cadastro com joaosantosvs98@gmail.com ou joaosantos.vs98@gmail.com vira admin automaticamente.
 - Cada lançamento diário guarda `fornecedor_id` e o preço do dia (`valor_unitario`) = preço vigente daquele fornecedor na data (`descarte_preco_vigente`). Preço novo não sobrescreve: vale a partir da data. Se a data do preço for passada, o app pergunta se atualiza lançamentos já feitos naquele intervalo.
 - `descarte_embalagem.valor_unitario` é espelho do preço de hoje do fornecedor atual (trigger), usado no PSO.
-- Rateio: o descarte de cada dia e tamanho vai para as ocorrências PSO do **mesmo dia e tamanho**, na proporção das peças. Dia sem PSO daquele tamanho usa a proporção do PSO do mês do tamanho; tamanho sem nenhum PSO no mês fica no balde "Sem PSO". Quantidades rateadas com casas decimais são estimativas. (A descrição antiga, só mensal, estava desatualizada.)
+- Rateio registrado x estimado: por dia e tamanho, a parte **registrada** segue a proporção das peças PSO do próprio dia, mas amostra menor que 30 peças só vale até esse limite; o resto é **estimado** pela média dos motivos dos últimos 7 dias com PSO daquele tamanho (nunca dias futuros). Sem histórico anterior, vai para "Sem classificação". Linhas PSO sem data (legado) usam o rateio mensal como registrado. Total fecha: registrado + estimado + sem classificação = descarte lançado.
 
 ## Arquivos
 - `supabase/schema.sql` – tabelas + RLS (pode rodar de novo).

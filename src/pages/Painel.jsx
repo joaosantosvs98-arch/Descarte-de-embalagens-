@@ -36,8 +36,10 @@ export default function Painel() {
   const nomes = (set) => [...(set || [])].map(fNome).join(' / ');
   const sinal = { alto: ['▲ Acima da média', 'bad'], baixo: ['▼ Abaixo da média', 'good'], normal: ['● Na média', 'ok'] };
   const tend = { piorando: ['▲ Piorando', 'bad'], melhorando: ['▼ Melhorando', 'good'], estavel: ['● Estável', 'ok'] };
-  const top3 = cad.data && dados.data ? resumoMotivo(rateio(dados.data.pso, dados.data.diario), cad.data.motivos).filter((r) => r.ocorrencias).sort((a, b) => b.custo - a.custo || b.ocorrencias - a.ocorrencias).slice(0, 3) : [];
-  const totMot = top3.length ? resumoMotivo(rateio(dados.data.pso, dados.data.diario), cad.data.motivos).reduce((s, r) => s + r.custo, 0) : 0;
+  const ratPainel = cad.data && dados.data ? rateio(dados.data.pso, dados.data.diario, dados.data.psoHistorico || []) : null;
+  const resumoPainel = ratPainel ? resumoMotivo(ratPainel, cad.data.motivos) : [];
+  const top3 = resumoPainel.filter((r) => r.custo > 0).sort((a, b) => b.custo - a.custo || b.ocorrencias - a.ocorrencias).slice(0, 3);
+  const totMot = resumoPainel.reduce((s, r) => s + r.custo, 0) + (ratPainel?.semPso || []).reduce((s, x) => s + x.custo, 0);
   const chart = (() => {
     if (!ev) return null;
     if (!isQ) return ev.tabela.map((d) => ({ dia: d.dia, v: d.custo, mm3: d.mm3, acumulado: d.acumulado, ritmo: d.ritmo }));
@@ -89,7 +91,7 @@ export default function Painel() {
               <div key={r.motivo} style={{ padding: '6px 0' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span><b>{i + 1}º</b> {r.motivo}</span><b className="nw">{brl(r.custo)}</b></div>
                 <div className="bar"><i style={{ width: `${totMot ? (r.custo / totMot) * 100 : 0}%` }} /></div>
-                <small className="muted">{num(totMot ? (r.custo / totMot) * 100 : 0, 1)}% do custo</small>
+                <small className="muted">{num(totMot ? (r.custo / totMot) * 100 : 0, 1)}% do custo · registrado {num(r.qtdRegistrada)} · estimado {num(r.qtdEstimada)} emb.</small>
               </div>
             ))}
           </div>

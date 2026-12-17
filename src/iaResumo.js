@@ -6,7 +6,7 @@ const r2 = (v) => Math.round(v * 100) / 100;
 const DOW = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 const norm = (s) => (s || '').trim().replace(/\s+/g, ' ');
 
-function resumoMes(key, diario, pso, emb, motMap, fMap, feriados) {
+function resumoMes(key, diario, pso, emb, motMap, fMap, feriados, historico = []) {
   const embMap = Object.fromEntries(emb.map((e) => [e.id, e]));
   const ev = evolucao(key, diario, feriados);
   const dias = {};
@@ -33,16 +33,24 @@ function resumoMes(key, diario, pso, emb, motMap, fMap, feriados) {
     media_unid_dia: ev.dias ? r2(o.qtd / ev.dias) : 0, fornecedores: [...o.fornecedores], precos_unit_RS: [...o.precos].map(r2),
   }));
 
-  const rat = rateio(pso, diario);
+  const rat = rateio(pso, diario, historico);
   const mot = {}, cor = {}, tm = {};
   for (const r of rat) {
     const mn = motMap[r.motivo_id]?.nome || '—', t = embMap[r.embalagem_id]?.tamanho || '?', cn = norm(r.corte);
-    const m = (mot[mn] ||= { motivo: mn, pecas: 0, custo_rateado: 0 }); m.pecas += Number(r.quantidade); m.custo_rateado += r.custoRateado;
+    const m = (mot[mn] ||= { motivo: mn, pecas: 0, custo_rateado: 0, qtd_registrada: 0, qtd_estimada: 0 }); m.pecas += Number(r.quantidade); m.custo_rateado += r.custoRegistrado; m.qtd_registrada += r.qtdRegistrada;
     const c = (cor[cn.toLowerCase()] ||= { corte: cn, pecas: 0, custo_rateado: 0, motivos: {}, tamanhos: new Set() });
-    c.pecas += Number(r.quantidade); c.custo_rateado += r.custoRateado; c.motivos[mn] = (c.motivos[mn] || 0) + Number(r.quantidade); c.tamanhos.add(t);
+    c.pecas += Number(r.quantidade); c.custo_rateado += r.custoRegistrado; c.motivos[mn] = (c.motivos[mn] || 0) + Number(r.quantidade); c.tamanhos.add(t);
     const k = t + '|' + mn; const x = (tm[k] ||= { tamanho: t, motivo: mn, pecas: 0 }); x.pecas += Number(r.quantidade);
   }
-  const motivos = Object.values(mot).sort((a, b) => b.custo_rateado - a.custo_rateado).map((m) => ({ ...m, custo_rateado: r2(m.custo_rateado) }));
+  for (const r of rat.estimados || []) {
+    const mn = motMap[r.motivo_id]?.nome || '—', t = embMap[r.embalagem_id]?.tamanho || '?', cn = norm(r.corte);
+    const m = (mot[mn] ||= { motivo: mn, pecas: 0, custo_rateado: 0, qtd_registrada: 0, qtd_estimada: 0 }); m.custo_rateado += r.custo; m.qtd_estimada += r.qtd;
+    const c = (cor[cn.toLowerCase()] ||= { corte: cn, pecas: 0, custo_rateado: 0, motivos: {}, tamanhos: new Set() });
+    c.custo_rateado += r.custo; c.tamanhos.add(t);
+  }
+  const semQ = (rat.semPso || []).reduce((s2, x) => s2 + x.qtd, 0), semC = (rat.semPso || []).reduce((s2, x) => s2 + x.custo, 0);
+  if (semQ || semC) mot['Sem classificação'] = { motivo: 'Sem classificação', pecas: 0, custo_rateado: semC, qtd_registrada: 0, qtd_estimada: 0, qtd_sem_classificacao: semQ };
+  const motivos = Object.values(mot).sort((a, b) => b.custo_rateado - a.custo_rateado).map((m) => ({ ...m, custo_rateado: r2(m.custo_rateado), qtd_registrada: r2(m.qtd_registrada || 0), qtd_estimada: r2(m.qtd_estimada || 0) }));
   const cortes = Object.values(cor).sort((a, b) => b.custo_rateado - a.custo_rateado).slice(0, 15)
     .map((c) => ({ corte: c.corte, pecas: c.pecas, custo_rateado: r2(c.custo_rateado), tamanhos: [...c.tamanhos], motivos: c.motivos }));
 
@@ -80,11 +88,11 @@ export function montarContextoIA(meses, cad) {
     hoje: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Belem' }).format(new Date()),
     observacoes: [
       'Produção de segunda a sábado até 13/12/2026; a partir de 14/12/2026, escala 5x2 de segunda a sexta, com sábado e domingo de folga. Sábados a partir de 14/12/2026, domingos e feriados não contam como dia de produção.',
-      'PSO = peças avaliadas com problema na embalagem (corte, motivo, tamanho). O custo por motivo/corte é RATEADO por dia: o descarte de cada dia e tamanho vai para as linhas PSO do mesmo dia e tamanho, proporcional às peças (dia sem PSO usa a proporção do mês).',
+      'PSO = peças avaliadas com problema na embalagem (corte, motivo, tamanho). O custo por motivo/corte separa registrado (proporção do PSO do próprio dia, amostra menor que 30 peças só vale até esse limite) de estimado pela média dos motivos dos últimos 7 dias com PSO daquele tamanho; sem histórico anterior, vai para Sem classificação. Nunca usa dias futuros do mês.',
       'Em outubro a maioria das linhas PSO não tem data; em novembro todas têm.',
     ],
     tabela_precos: precos,
-    meses: meses.map((x) => resumoMes(x.key, x.diario, x.pso, cad.embalagens, motMap, fMap, fer)),
+    meses: meses.map((x, i) => resumoMes(x.key, x.diario, x.pso, cad.embalagens, motMap, fMap, fer, i > 0 ? meses[i - 1].pso : (x.psoHistorico || []))),
   };
 }
 

@@ -25,22 +25,25 @@ function resumoMes(key, diario, pso, motMap) {
   }
   const lanc = dias.filter((x) => x.qtd !== null);
   const qtd = lanc.reduce((s, x) => s + x.qtd, 0), custo = lanc.reduce((s, x) => s + x.custo, 0);
-  const rat = rateio(p, d);
+  const hist = pso.filter((r) => r.data && r.data < `${key}-01`);
+  const rat = rateio(p, d, hist);
   const motivos = {}, pecas = {};
-  for (const r of rat) {
-    const mn = motMap[r.motivo_id]?.nome || '—';
-    const pe = Number(r.quantidade || 0);
-    const m = (motivos[mn] ||= { nome: mn, pecas: 0, emb: 0, custo: 0 });
-    m.pecas += pe; m.emb += r.qtdRateada; m.custo += r.custoRateado;
-    const cn = normCorte(r.corte); const ck = cn.toLowerCase();
-    const c = (pecas[ck] ||= { nome: cn, pecas: 0, emb: 0, custo: 0, motivos: {} });
-    c.pecas += pe; c.emb += r.qtdRateada; c.custo += r.custoRateado;
-    const cm = (c.motivos[mn] ||= { nome: mn, pecas: 0, custo: 0 });
-    cm.pecas += pe; cm.custo += r.custoRateado;
-  }
-  for (const x of rat.semPso || []) { const m = (motivos['Sem PSO'] ||= { nome: 'Sem PSO', pecas: 0, emb: 0, custo: 0 }); m.emb += x.qtd; m.custo += x.custo; }
+  const add = (mn, corte, pe, qReg, cReg, qEst, cEst) => {
+    const m = (motivos[mn] ||= { nome: mn, pecas: 0, emb: 0, custo: 0, embReg: 0, custoReg: 0, embEst: 0, custoEst: 0, embSem: 0, custoSem: 0 });
+    m.pecas += pe; m.embReg += qReg; m.custoReg += cReg; m.embEst += qEst; m.custoEst += cEst;
+    m.emb = m.embReg + m.embEst + m.embSem; m.custo = m.custoReg + m.custoEst + m.custoSem;
+    const cn = normCorte(corte); if (!cn) return;
+    const c = (pecas[cn.toLowerCase()] ||= { nome: cn, pecas: 0, emb: 0, custo: 0, embReg: 0, custoReg: 0, embEst: 0, custoEst: 0, motivos: {} });
+    c.pecas += pe; c.embReg += qReg; c.custoReg += cReg; c.embEst += qEst; c.custoEst += cEst;
+    c.emb = c.embReg + c.embEst; c.custo = c.custoReg + c.custoEst;
+    const cm = (c.motivos[mn] ||= { nome: mn, pecas: 0, custo: 0, emb: 0 });
+    cm.pecas += pe; cm.custo += cReg + cEst; cm.emb += qReg + qEst;
+  };
+  for (const r of rat) add(motMap[r.motivo_id]?.nome || '—', r.corte, Number(r.quantidade || 0), r.qtdRegistrada, r.custoRegistrado, 0, 0);
+  for (const r of rat.estimados || []) add(motMap[r.motivo_id]?.nome || '—', r.corte, 0, 0, 0, r.qtd, r.custo);
+  for (const x of rat.semPso || []) { const m = (motivos['Sem classificação'] ||= { nome: 'Sem classificação', pecas: 0, emb: 0, custo: 0, embReg: 0, custoReg: 0, embEst: 0, custoEst: 0, embSem: 0, custoSem: 0 }); m.embSem += x.qtd; m.custoSem += x.custo; m.emb = m.embReg + m.embEst + m.embSem; m.custo = m.custoReg + m.custoEst + m.custoSem; }
   const totPecas = rat.reduce((s, r) => s + Number(r.quantidade || 0), 0);
-  return { key, dias, lanc, nDias: lanc.length, qtd, custo, motivos: Object.values(motivos), pecas: Object.values(pecas), totPecas, totRat: rat.reduce((s, r) => s + r.custoRateado, 0) + (rat.semPso || []).reduce((s, x) => s + x.custo, 0) };
+  return { key, dias, lanc, nDias: lanc.length, qtd, custo, motivos: Object.values(motivos), pecas: Object.values(pecas), totPecas, totRat: rat.reduce((s, r) => s + r.custoRegistrado, 0) + (rat.estimados || []).reduce((s, x) => s + x.custo, 0) + (rat.semPso || []).reduce((s, x) => s + x.custo, 0) };
 }
 
 function Seg({ value, onChange, opts, wide }) {
@@ -118,7 +121,7 @@ export default function Analise() {
   // ---- Motivos / Peças
   const valMP = (r) => (isQ ? r.pecas : r.custo);
   const fmtMP = (v) => (isQ ? plural(v, 'peça') : brl(v));
-  const mot = [...R.motivos].sort((a, b) => valMP(b) - valMP(a));
+  const mot = [...R.motivos].sort((a, b) => (isQ ? b.emb - a.emb : b.custo - a.custo));
   const pec = [...R.pecas].sort((a, b) => valMP(b) - valMP(a));
   const principal = (c) => Object.values(c.motivos).sort((a, b) => (isQ ? b.pecas - a.pecas || b.custo - a.custo : b.custo - a.custo))[0];
 
@@ -156,22 +159,6 @@ export default function Analise() {
       return { id: e.id, tamanho: e.tamanho, q, c, unit: q ? c / q : 0, forn: [...new Set(l.map((r) => fMap[r.fornecedor_id]?.nome || '—'))].join(' / ') };
     }).filter(Boolean);
     const q = tam.reduce((t, x) => t + x.q, 0), c = tam.reduce((t, x) => t + x.c, 0);
-    // motivos estimados: participação de cada motivo nas peças PSO do mês, por tamanho, aplicada ao descarte do dia
-    const psoMes = dados.data.pso.filter((p) => p.mes.startsWith(mes));
-    const est = {}, estC = {};
-    for (const t of tam) {
-      const psT = psoMes.filter((p) => p.embalagem_id === t.id);
-      const totT = psT.reduce((s2, p) => s2 + Number(p.quantidade), 0);
-      for (const p of psT) {
-        const cn = normCorte(p.corte), ck = cn.toLowerCase(), mn = motMap[p.motivo_id]?.nome || '—', sh = Number(p.quantidade) / totT;
-        const o = (estC[ck] ||= { nome: cn, q: 0, c: 0, mot: {} }); o.q += sh * t.q; o.c += sh * t.c;
-        const om = (o.mot[mn] ||= { nome: mn, q: 0, c: 0 }); om.q += sh * t.q; om.c += sh * t.c;
-      }
-      const ps = psoMes.filter((p) => p.embalagem_id === t.id);
-      const tot = ps.reduce((s2, p) => s2 + Number(p.quantidade), 0);
-      if (!tot) { const o = (est['Sem PSO para o tamanho'] ||= { nome: 'Sem PSO para o tamanho', q: 0, c: 0 }); o.q += t.q; o.c += t.c; continue; }
-      for (const p of ps) { const mn = motMap[p.motivo_id]?.nome || '—'; const sh = Number(p.quantidade) / tot; const o = (est[mn] ||= { nome: mn, q: 0, c: 0 }); o.q += sh * t.q; o.c += sh * t.c; }
-    }
     const psoDia = psoMes.filter((p) => p.data === iso);
     // peça que mais voltou: real se houver PSO com data do dia, senão estimada
     let pecaReal = null;
@@ -186,7 +173,7 @@ export default function Analise() {
     const dow = new Date(`${iso}T12:00`).getDay();
     const mesmoDow = R.lanc.filter((x) => new Date(`${mes}-${pad(x.dia)}T12:00`).getDay() === dow && x.dia !== diaAtivo);
     const ord = [...R.lanc].sort((a, b) => b.custo - a.custo).findIndex((x) => x.dia === diaAtivo) + 1;
-    const RD = relatorioDia(iso, dados.data.diario.filter((r) => r.data.startsWith(mes)), psoMes, cad.data.embalagens, motMap, fMap);
+    const RD = relatorioDia(iso, dados.data.diario.filter((r) => r.data.startsWith(mes)), psoMes, cad.data.embalagens, motMap, fMap, dados.data.pso.filter((p) => p.data && p.data < `${mes}-01`));
     D = { iso, dow, tam, q, c, pecaReal, pecasEst: RD.pecas, RD, motivos: RD.motivos, psoDia, ord,
       mDow: mesmoDow.length ? mesmoDow.reduce((t, x) => t + x.custo, 0) / mesmoDow.length : null };
   }
@@ -264,8 +251,8 @@ export default function Analise() {
           {D.pecaReal ? (
             <div className="hlpeca"><b>{D.pecaReal.nome}</b><span>{num(D.pecaReal.pecas)} peças · motivo principal: <b>{D.pecaReal.motivo}</b> ({num(D.pecaReal.motPecas)} pç)</span><small className="muted">Lançado no PSO com a data deste dia.</small></div>
           ) : D.pecasEst.length ? (
-            <div className="hlpeca"><b>{D.pecasEst[0].nome}</b><span>~{num(D.pecasEst[0].q)} embalagens · {brl(D.pecasEst[0].c)} · motivo principal: <b>{D.pecasEst[0].top?.nome}</b></span><small className="muted">Estimado (sem PSO com a data deste dia).</small></div>
-          ) : <p className="muted">Sem PSO para os tamanhos usados neste dia.</p>}
+            <div className="hlpeca"><b>{D.pecasEst[0].nome}</b><span>~{num(D.pecasEst[0].q)} embalagens · {brl(D.pecasEst[0].c)} · motivo principal: <b>{D.pecasEst[0].top?.nome}</b></span><small className="muted">Estimado pela média dos dias anteriores (sem PSO com a data deste dia).</small></div>
+          ) : <p className="muted">Sem classificação para os tamanhos usados neste dia.</p>}
           {D.pecasEst.length > 1 && <>
             <p className="tiny muted" style={{ marginTop: 10 }}>Outras peças do dia (estimado), toque para ver os motivos:</p>
             <Ranking rows={D.pecasEst.slice(0, 8)} val={(r) => (isQ ? r.q : r.c)} fmt={(v) => (isQ ? `${num(v)} emb.` : brl(v))} open={open} onPick={setOpen}
@@ -283,10 +270,10 @@ export default function Analise() {
         <div className="card"><h3>Motivos do dia</h3>
           <div className="tablewrap"><table>
             <thead><tr><th>Motivo</th><th className="r">Embal.</th><th className="r">Valor</th><th className="r">%</th></tr></thead>
-            <tbody>{D.motivos.map((m) => <tr key={m.nome}><td>{m.nome}{m.pecas > 0 && <div className="tiny muted">{plural(m.pecas, 'peça')} no PSO</div>}</td><td className="r">{num(m.q)}</td><td className="r">{brl(m.c)}</td><td className="r">{num(D.c ? (m.c / D.c) * 100 : 0, 0)}%</td></tr>)}</tbody>
+            <tbody>{D.motivos.map((m) => <tr key={m.nome}><td>{m.nome}<div className="tiny muted">registrado {num(m.qReg || 0)} · estimado {num(m.qEst || 0)}{m.qSem ? ` · sem classificação ${num(m.qSem)}` : ''}{m.pecas > 0 ? ` · ${plural(m.pecas, 'peça')} no PSO` : ''}</div></td><td className="r">{num(m.q)}</td><td className="r">{brl(m.c)}</td><td className="r">{num(D.c ? (m.c / D.c) * 100 : 0, 0)}%</td></tr>)}</tbody>
             <tfoot><tr><td>Total</td><td className="r">{num(D.q)}</td><td className="r">{brl(D.c)}</td><td className="r">100%</td></tr></tfoot>
           </table></div>
-          <p className="tiny muted">{D.RD.qEst ? `Tamanhos com PSO no dia usam o PSO do dia. ${num(D.RD.qEst)} embalagens de tamanhos sem PSO no dia seguem a proporção do mês.` : D.RD.psoDia.length ? 'Calculado com o PSO lançado neste dia.' : 'Estimado: o PSO deste dia não tem data, então usa a proporção do mês.'}</p>
+          <p className="tiny muted">Registrado {num(D.RD.qReg || 0)} · estimado {num(D.RD.qEst || 0)}{D.RD.qSem ? ` · sem classificação ${num(D.RD.qSem)}` : ''} embalagens. Estimado pela média dos motivos dos dias anteriores quando o PSO do dia é pequeno ou não existe.</p>
         </div>
         {D.psoDia.length > 0 && <div className="card"><h3>PSO lançado neste dia</h3>
           <div className="tablewrap"><table>
@@ -326,10 +313,11 @@ export default function Analise() {
       </>)}
 
       {visao === 'motivos' && (mot.length === 0 ? <div className="card empty">Nenhuma ocorrência de PSO em {nomeMes(mes)}.</div> : <>
-        <div className="card"><h3>Motivos · {isQ ? 'peças que voltaram' : 'custo rateado'}</h3>
-          <Ranking rows={mot} val={valMP} fmt={fmtMP} sub={(r) => isQ ? `${brl(r.custo)} · ${num(r.emb)} embalagens rateadas` : `${num(r.pecas)} peças · ${num(r.emb)} embalagens rateadas`} />
+        <div className="card"><h3>Motivos · {isQ ? 'embalagens descartadas' : 'custo'}</h3>
+          <Ranking rows={mot} val={(r) => (isQ ? r.emb : r.custo)} fmt={(v) => (isQ ? `${num(v)} emb.` : brl(v))}
+            sub={(r) => r.nome === 'Sem classificação' ? 'Sem PSO do dia e sem histórico anterior para estimar' : `registrado ${num(r.embReg || 0)} · estimado ${num(r.embEst || 0)} emb. · ${num(r.pecas)} peças no PSO`} />
         </div>
-        <p className="tiny muted">Peças = quantidade lançada no PSO. Custo e embalagens = rateio do descarte por dia e tamanho.</p>
+        <p className="tiny muted">Estimado pela média dos motivos dos dias anteriores quando o PSO do dia é pequeno ou não existe.</p>
       </>)}
 
       {visao === 'pecas' && (pec.length === 0 ? <div className="card empty">Nenhuma ocorrência de PSO em {nomeMes(mes)}.</div> : <>

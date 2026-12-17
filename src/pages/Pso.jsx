@@ -27,7 +27,7 @@ export default function Pso() {
     const mot = Object.fromEntries(cad.data.motivos.map((m) => [m.id, m]));
     return { emb, mot };
   }, [cad.data]);
-  const rat = useMemo(() => (dados.data ? rateio(dados.data.pso, dados.data.diario) : []), [dados.data]);
+  const rat = useMemo(() => (dados.data ? rateio(dados.data.pso, dados.data.diario, dados.data.psoHistorico || []) : []), [dados.data]);
 
   if (cad.error || dados.error) return <Erro e={cad.error || dados.error} />;
   if (!cad.data || !dados.data) return <Loading />;
@@ -41,7 +41,8 @@ export default function Pso() {
     .slice(0, dig || f.corte ? 6 : 0);
   const resumo = resumoMotivo(rat, motivos);
   const semRat = rat.semPso || [], semQ = semRat.reduce((s, x) => s + x.qtd, 0), semC = semRat.reduce((s, x) => s + x.custo, 0);
-  const totOc = rat.length, totCusto = rat.reduce((s, r) => s + r.custoRateado, 0) + semC, totPecas = rat.reduce((s, r) => s + Number(r.quantidade), 0);
+  const estRat = rat.estimados || [], estQ = estRat.reduce((s, x) => s + x.qtd, 0), estC = estRat.reduce((s, x) => s + x.custo, 0);
+  const totOc = rat.length, totCusto = rat.reduce((s, r) => s + r.custoRateado, 0) + estC + semC, totPecas = rat.reduce((s, r) => s + Number(r.quantidade), 0);
   const tm = rateioTamanhoMotivo(rat, maps.emb, maps.mot);
   const totDesc = totaisPorEmbalagem(dados.data.diario);
   const semPso = embalagens.filter((e) => totDesc[e.id]?.qtd && !dados.data.pso.some((p) => p.embalagem_id === e.id));
@@ -75,7 +76,7 @@ export default function Pso() {
         <div className="kpi main"><span>Custo rateado</span><b>{brl(totCusto)}</b></div>
         <div className="kpi"><span>Principal motivo</span><b className="smallb">{[...resumo].sort((a, b) => b.custo - a.custo)[0]?.custo ? [...resumo].sort((a, b) => b.custo - a.custo)[0].motivo : '–'}</b></div>
       </div>
-      {semPso.length > 0 && <div className="alert ok">Sem ocorrência PSO para: {semPso.map((e) => e.tamanho).join(', ')} — o descarte desses tamanhos aparece como “Sem PSO” no rateio.</div>}
+      {semPso.length > 0 && <div className="alert ok">Sem ocorrência PSO para: {semPso.map((e) => e.tamanho).join(', ')} — o descarte desses tamanhos aparece como “Sem classificação” no rateio, se também não houver histórico dos dias anteriores.</div>}
 
       <div className="seg wide no-print">
         {[['lanc', 'Lançamentos'], ['motivo', 'Por motivo'], ['tm', 'Tamanho × motivo'], ['rat', 'Rateio']].map(([k, l]) => <button key={k} className={aba === k ? 'on' : ''} onClick={() => setAba(k)}>{l}</button>)}
@@ -84,7 +85,7 @@ export default function Pso() {
       {aba === 'lanc' && (
         <>
           <div className="card"><h3>Como funciona o rateio</h3>
-            <p className="tiny wrap">O <b>custo amostrado</b> é só o valor das peças avaliadas no PSO (peças × preço da embalagem). O <b>custo rateado</b> é o descarte inteiro do mês distribuído entre as ocorrências, na proporção das peças de cada dia e tamanho — por isso ele é bem maior que o amostrado. Quantidades rateadas com casas decimais (ex.: 33,7) são <b>estimativas</b>, não contagens reais. Dia sem PSO do tamanho usa a proporção do mês. <button className="link" onClick={() => setAba('rat')}>Ver o rateio detalhado</button></p>
+            <p className="tiny wrap">O <b>custo amostrado</b> é só o valor das peças avaliadas no PSO (peças × preço da embalagem). O <b>custo rateado</b> é o descarte inteiro do mês distribuído entre as ocorrências, na proporção das peças de cada dia e tamanho — por isso ele é bem maior que o amostrado. Quantidades rateadas com casas decimais (ex.: 33,7) são <b>estimativas</b>, não contagens reais. Estimado pela média dos motivos dos dias anteriores quando o PSO do dia é pequeno (menos de 30 peças) ou não existe; sem histórico, fica “Sem classificação”. <button className="link" onClick={() => setAba('rat')}>Ver o rateio detalhado</button></p>
           </div>
           {podeEscrever && (
             <form className="card psoform no-print" onSubmit={add}>
@@ -118,30 +119,30 @@ export default function Pso() {
 
       {aba === 'motivo' && (
         <div className="card"><h3>Resumo por motivo</h3><div className="tablewrap"><table>
-          <thead><tr><th>Motivo / causa</th><th className="r">Ocorr.</th><th className="r">%</th><th className="r">Custo rateado</th></tr></thead>
-          <tbody>{resumo.map((r) => (
-            <tr key={r.motivo} className={r.ocorrencias ? '' : 'vazio'}><td>{r.motivo}<div className="bar"><i style={{ width: `${totCusto ? (r.custo / totCusto) * 100 : 0}%` }} /></div></td><td className="r">{r.ocorrencias}</td><td className="r">{num(r.pct * 100, 1)}%</td><td className="r">{brl(r.custo)}</td></tr>
-          ))}{semC > 0 && <tr><td><i>Sem PSO</i><div className="bar"><i style={{ width: `${totCusto ? (semC / totCusto) * 100 : 0}%` }} /></div></td><td className="r">–</td><td className="r">–</td><td className="r">{brl(semC)}</td></tr>}</tbody>
-          <tfoot><tr><td>Total geral</td><td className="r">{totOc}</td><td className="r">100%</td><td className="r">{brl(totCusto)}</td></tr></tfoot>
-        </table></div></div>
+          <thead><tr><th>Motivo / causa</th><th className="r">Total emb.</th><th className="r">Registrado</th><th className="r">Estimado</th><th className="r">Custo</th></tr></thead>
+          <tbody>{[...resumo].sort((a, b) => b.qtd - a.qtd).map((r) => (
+            <tr key={r.motivo} className={r.qtd ? '' : 'vazio'}><td>{r.motivo}<div className="bar"><i style={{ width: `${totCusto ? (r.custo / totCusto) * 100 : 0}%` }} /></div><small className="muted">{r.ocorrencias} ocorr. · {num(r.pecas)} peças PSO</small></td><td className="r">{num(r.qtd)}</td><td className="r">{num(r.qtdRegistrada)}</td><td className="r">{num(r.qtdEstimada)}</td><td className="r">{brl(r.custo)}</td></tr>
+          ))}{semC > 0 && <tr><td><i>Sem classificação</i><div className="bar"><i style={{ width: `${totCusto ? (semC / totCusto) * 100 : 0}%` }} /></div></td><td className="r">{num(semQ)}</td><td className="r">–</td><td className="r">–</td><td className="r">{brl(semC)}</td></tr>}</tbody>
+          <tfoot><tr><td>Total geral</td><td className="r">{num(resumo.reduce((s, r) => s + r.qtd, 0) + semQ)}</td><td className="r">{num(resumo.reduce((s, r) => s + r.qtdRegistrada, 0))}</td><td className="r">{num(estQ)}</td><td className="r">{brl(totCusto)}</td></tr></tfoot>
+        </table></div><p className="tiny muted">Estimado pela média dos motivos dos dias anteriores quando o PSO do dia é pequeno ou não existe.</p></div>
       )}
 
       {aba === 'tm' && (
         <div className="card"><h3>Rateio por tamanho e motivo</h3><div className="tablewrap"><table>
-          <thead><tr><th>Tamanho</th><th>Motivo</th><th className="r">Qtd. descartes</th><th className="r">Custo</th></tr></thead>
-          <tbody>{tm.map((r, i) => <tr key={i}><td className="nw">{r.tamanho}</td><td>{r.motivo}</td><td className="r">~{num(r.qtd, 1)}</td><td className="r">{brl(r.custo)}</td></tr>)}{semRat.map((x) => <tr key={'s' + x.embalagem_id}><td className="nw">{maps.emb[x.embalagem_id]?.tamanho}</td><td><i>Sem PSO</i></td><td className="r">{num(x.qtd)}</td><td className="r">{brl(x.custo)}</td></tr>)}</tbody>
-          <tfoot><tr><td colSpan={2}>Total</td><td className="r">{num(tm.reduce((s, r) => s + r.qtd, 0) + semQ)}</td><td className="r">{brl(totCusto)}</td></tr></tfoot>
+          <thead><tr><th>Tamanho</th><th>Motivo</th><th className="r">Total</th><th className="r">Registrado</th><th className="r">Estimado</th><th className="r">Custo</th></tr></thead>
+          <tbody>{tm.map((r, i) => <tr key={i}><td className="nw">{r.tamanho}</td><td>{r.motivo}</td><td className="r">{num(r.qtd)}</td><td className="r">{num(r.qtdRegistrada)}</td><td className="r">{num(r.qtdEstimada)}</td><td className="r">{brl(r.custo)}</td></tr>)}{semRat.map((x) => <tr key={'s' + x.embalagem_id}><td className="nw">{maps.emb[x.embalagem_id]?.tamanho}</td><td><i>Sem classificação</i></td><td className="r">{num(x.qtd)}</td><td className="r">–</td><td className="r">–</td><td className="r">{brl(x.custo)}</td></tr>)}</tbody>
+          <tfoot><tr><td colSpan={2}>Total</td><td className="r">{num(tm.reduce((s, r) => s + r.qtd, 0) + semQ)}</td><td className="r">{num(tm.reduce((s, r) => s + r.qtdRegistrada, 0))}</td><td className="r">{num(estQ)}</td><td className="r">{brl(totCusto)}</td></tr></tfoot>
         </table></div>
-          <p className="tiny muted">“~” = quantidade rateada (estimativa, pode ter casas decimais). Só o “Sem PSO” é contagem exata do descarte.</p></div>
+          <p className="tiny muted">“~” = quantidade rateada (estimativa, pode ter casas decimais). Estimado pela média dos motivos dos dias anteriores quando o PSO do dia é pequeno ou não existe.</p></div>
       )}
 
       {aba === 'rat' && (
         <div className="card"><h3>Rateio de descartes</h3>
-          <p className="tiny muted wrap">Cada ocorrência recebe uma parte do descarte do mesmo dia e tamanho, proporcional às peças. Dia sem PSO do tamanho usa a proporção do mês; linhas sem data usam o rateio mensal. Quantidades com casas decimais (ex.: 33,7) são estimativas do rateio — o total do mês é exato: custo rateado + “Sem PSO” = custo total descartado.</p>
+          <p className="tiny muted wrap">Registrado = PSO do próprio dia (amostra menor que 30 peças só vale até esse limite). Estimado pela média dos motivos dos dias anteriores quando o PSO do dia é pequeno ou não existe; sem histórico, “Sem classificação”. Linhas sem data usam o rateio mensal. O total do mês é exato: registrado + estimado + sem classificação = custo total descartado.</p>
           <div className="tablewrap"><table>
-            <thead><tr><th>Corte</th><th>Tam.</th><th>Motivo</th><th className="r">Desc. rateados</th><th className="r">Custo rateado</th></tr></thead>
-            <tbody>{rat.map((r) => <tr key={r.id}><td>{r.corte}</td><td className="nw">{maps.emb[r.embalagem_id]?.tamanho}</td><td>{maps.mot[r.motivo_id]?.nome}</td><td className="r">{num(r.qtdRateada, 1)}</td><td className="r">{brl(r.custoRateado)}</td></tr>)}{semRat.map((x) => <tr key={'s' + x.embalagem_id}><td>—</td><td className="nw">{maps.emb[x.embalagem_id]?.tamanho}</td><td><i>Sem PSO</i></td><td className="r">{num(x.qtd, 1)}</td><td className="r">{brl(x.custo)}</td></tr>)}</tbody>
-            <tfoot><tr><td colSpan={3}>Total mensal rateado</td><td className="r">{num(rat.reduce((s, r) => s + r.qtdRateada, 0) + semQ)}</td><td className="r">{brl(totCusto)}</td></tr></tfoot>
+            <thead><tr><th>Corte</th><th>Tam.</th><th>Motivo</th><th className="r">Registrado</th><th className="r">Estimado</th><th className="r">Custo</th></tr></thead>
+            <tbody>{rat.filter((r) => r.qtdRegistrada > 0.001).map((r) => <tr key={r.id}><td>{r.corte}</td><td className="nw">{maps.emb[r.embalagem_id]?.tamanho}</td><td>{maps.mot[r.motivo_id]?.nome}</td><td className="r">{num(r.qtdRegistrada)}</td><td className="r">–</td><td className="r">{brl(r.custoRegistrado)}</td></tr>)}{estRat.map((x, i) => <tr key={'e' + i}><td>{x.corte} <small className="muted">(estimado)</small></td><td className="nw">{maps.emb[x.embalagem_id]?.tamanho}</td><td>{maps.mot[x.motivo_id]?.nome}</td><td className="r">–</td><td className="r">{num(x.qtd)}</td><td className="r">{brl(x.custo)}</td></tr>)}{semRat.map((x) => <tr key={'s' + x.embalagem_id}><td>—</td><td className="nw">{maps.emb[x.embalagem_id]?.tamanho}</td><td><i>Sem classificação</i></td><td className="r">–</td><td className="r">–</td><td className="r">{brl(x.custo)}</td></tr>)}</tbody>
+            <tfoot><tr><td colSpan={3}>Total mensal</td><td className="r">{num(rat.reduce((s, r) => s + r.qtdRegistrada, 0))}</td><td className="r">{num(estQ)}</td><td className="r">{brl(totCusto)}</td></tr></tfoot>
           </table></div></div>
       )}
       <Toast msg={toast?.m} kind={toast?.k} onDone={() => setToast(null)} />

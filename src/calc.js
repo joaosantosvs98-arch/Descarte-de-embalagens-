@@ -103,12 +103,24 @@ export function totaisPorEmbalagem(diario) {
   return t;
 }
 
-// Rateio de Descartes (por dia): o descarte de cada dia × tamanho vai para as ocorrências PSO do MESMO dia e tamanho,
-// proporcional às peças. Dia sem PSO daquele tamanho: usa a proporção do PSO do mês do tamanho.
-// Tamanho com alguma linha PSO sem data (ex.: outubro): rateio mensal, como na planilha.
-// Tamanho sem nenhum PSO no mês: fica em rat.semPso ([{ embalagem_id, qtd, custo }]).
-export function rateio(pso, diario) {
-  const out = pso.map((p) => ({ ...p, qtdRateada: 0, custoRateado: 0 }));
+// Rateio registrado x estimado, por dia x tamanho:
+// - Registrado: proporção das peças PSO do próprio dia. Amostra do dia
+//   pequena não domina: ela só "vale" até PSO_MIN_DIA peças; o que falta
+//   para esse limiar é completado pela média dos dias anteriores.
+// - Estimado: proporção dos motivos/cortes dos últimos 7 dias COM PSO
+//   daquele tamanho antes da data (nunca dias futuros do mês).
+// - Sem histórico anterior: a parte que falta vai para "Sem classificação"
+//   (rat.semPso), sem inventar motivo.
+// - Tamanho com linha PSO sem data (legado, ex.: outubro): rateio mensal
+//   como antes, tudo como registrado.
+// rat = linhas PSO do período com qtdRegistrada/custoRegistrado
+// (= qtdRateada/custoRateado); rat.estimados = [{embalagem_id, motivo_id,
+// corte, qtd, custo}]; rat.semPso = [{embalagem_id, qtd, custo}].
+// Total fecha: registrado + estimado + sem classificação = descarte lançado.
+export const PSO_MIN_DIA = 30;
+export const PSO_DIAS_HISTORICO = 7;
+export function rateio(pso, diario, historico = []) {
+  const out = pso.map((p) => ({ ...p, qtdRateada: 0, custoRateado: 0, qtdRegistrada: 0, custoRegistrado: 0 }));
   const porTam = {};
   for (const r of out) (porTam[r.embalagem_id] ||= []).push(r);
   const dia = {}; // tam -> data -> {q,c}
@@ -116,46 +128,102 @@ export function rateio(pso, diario) {
     const o = ((dia[r.embalagem_id] ||= {})[r.data] ||= { q: 0, c: 0 });
     o.q += Number(r.quantidade || 0); o.c += Number(r.quantidade || 0) * Number(r.valor_unitario || 0);
   }
-  const reparte = (linhas, q, c) => {
-    const tot = linhas.reduce((s, x) => s + Number(x.quantidade || 0), 0);
-    if (!tot) return false;
-    for (const x of linhas) { const sh = Number(x.quantidade || 0) / tot; x.qtdRateada += sh * q; x.custoRateado += sh * c; }
-    return true;
+  const pool = [...(historico || []), ...pso].filter((x) => x.data);
+  const estimadosMap = new Map();
+  const semMap = new Map();
+  const addEstimado = (tam, motivo_id, corte, q, c) => {
+    const k = tam + '|' + motivo_id + '|' + (corte || '');
+    const o = estimadosMap.get(k) || { embalagem_id: tam, motivo_id, corte: corte || '', qtd: 0, custo: 0 };
+    o.qtd += q; o.custo += c; estimadosMap.set(k, o);
   };
-  const semPso = [];
+  const addSem = (tam, q, c) => {
+    const o = semMap.get(tam) || { embalagem_id: tam, qtd: 0, custo: 0 };
+    o.qtd += q; o.custo += c; semMap.set(tam, o);
+  };
   for (const [tam, datas] of Object.entries(dia)) {
     const linhas = porTam[tam] || [];
     const tq = Object.values(datas).reduce((s, o) => s + o.q, 0), tc = Object.values(datas).reduce((s, o) => s + o.c, 0);
-    if (!linhas.length) { if (tq || tc) semPso.push({ embalagem_id: tam, qtd: tq, custo: tc }); continue; }
-    if (linhas.some((x) => !x.data)) { reparte(linhas, tq, tc); continue; }
-    for (const [d, o] of Object.entries(datas)) {
+    if (linhas.some((x) => !x.data)) {
+      // Legado sem data: rateio mensal, tudo registrado.
+      const tot = linhas.reduce((s, x) => s + Number(x.quantidade || 0), 0);
+      if (!tot) { if (tq || tc) addSem(tam, tq, tc); continue; }
+      for (const x of linhas) {
+        const sh = Number(x.quantidade || 0) / tot;
+        x.qtdRegistrada += sh * tq; x.custoRegistrado += sh * tc;
+        x.qtdRateada = x.qtdRegistrada; x.custoRateado = x.custoRegistrado;
+      }
+      continue;
+    }
+    for (const d of Object.keys(datas).sort()) {
+      const o = datas[d];
+      if (!o.q && !o.c) continue;
       const doDia = linhas.filter((x) => x.data === d);
-      if (!reparte(doDia, o.q, o.c)) reparte(linhas, o.q, o.c);
+      const totDia = doDia.reduce((s, x) => s + Number(x.quantidade || 0), 0);
+      const pesoReg = Math.min(1, totDia / PSO_MIN_DIA);
+      if (pesoReg > 0) {
+        for (const x of doDia) {
+          const sh = (Number(x.quantidade || 0) / totDia) * pesoReg;
+          x.qtdRegistrada += sh * o.q; x.custoRegistrado += sh * o.c;
+          x.qtdRateada = x.qtdRegistrada; x.custoRateado = x.custoRegistrado;
+        }
+      }
+      const falta = 1 - pesoReg;
+      if (falta <= 0) continue;
+      // Últimos 7 dias com PSO deste tamanho antes da data.
+      const hist = pool.filter((x) => x.embalagem_id === tam && x.data < d);
+      const diasHist = [...new Set(hist.map((x) => x.data))].sort().slice(-PSO_DIAS_HISTORICO);
+      const histLinhas = hist.filter((x) => diasHist.includes(x.data));
+      const totHist = histLinhas.reduce((s, x) => s + Number(x.quantidade || 0), 0);
+      if (!totHist) { addSem(tam, falta * o.q, falta * o.c); continue; }
+      for (const x of histLinhas) {
+        const sh = (Number(x.quantidade || 0) / totHist) * falta;
+        addEstimado(tam, x.motivo_id, x.corte, sh * o.q, sh * o.c);
+      }
     }
   }
-  out.semPso = semPso;
+  out.estimados = [...estimadosMap.values()].filter((x) => x.qtd > 1e-9 || x.custo > 1e-9);
+  out.semPso = [...semMap.values()].filter((x) => x.qtd > 1e-9 || x.custo > 1e-9);
+  out.semClassificacao = out.semPso;
   return out;
 }
 
-// Resumo por motivo: nº de ocorrências (linhas), % e custo rateado
+// Resumo por motivo: ocorrências/peças do PSO, quantidade e custo
+// registrados, estimados e total (registrado + estimado).
 export function resumoMotivo(rat, motivos) {
   const total = rat.length;
-  const rows = motivos.map((m) => {
-    const r = rat.filter((x) => x.motivo_id === m.id);
-    return { motivo: m.nome, ocorrencias: r.length, pct: total ? r.length / total : 0, custo: r.reduce((s, x) => s + x.custoRateado, 0), qtd: r.reduce((s, x) => s + x.qtdRateada, 0) };
-  });
+  const rows = motivos.map((m) => ({ motivo: m.nome, motivo_id: m.id, ocorrencias: 0, pct: 0, pecas: 0, qtd: 0, custo: 0, qtdRegistrada: 0, custoRegistrado: 0, qtdEstimada: 0, custoEstimado: 0 }));
+  const porId = Object.fromEntries(rows.map((r) => [r.motivo_id, r]));
+  for (const x of rat) {
+    const r = porId[x.motivo_id]; if (!r) continue;
+    r.ocorrencias++; r.pecas += Number(x.quantidade || 0);
+    r.qtdRegistrada += x.qtdRegistrada ?? x.qtdRateada ?? 0;
+    r.custoRegistrado += x.custoRegistrado ?? x.custoRateado ?? 0;
+  }
+  for (const x of rat.estimados || []) {
+    const r = porId[x.motivo_id]; if (!r) continue;
+    r.qtdEstimada += x.qtd; r.custoEstimado += x.custo;
+  }
+  for (const r of rows) {
+    r.pct = total ? r.ocorrencias / total : 0;
+    r.qtd = r.qtdRegistrada + r.qtdEstimada;
+    r.custo = r.custoRegistrado + r.custoEstimado;
+  }
   return rows;
 }
 
-// Rateio por tamanho + motivo (sem o corte)
+// Rateio por tamanho + motivo (sem o corte), registrado + estimado
 export function rateioTamanhoMotivo(rat, embMap, motMap) {
   const g = new Map();
-  for (const r of rat) {
-    const k = r.embalagem_id + '|' + r.motivo_id;
-    if (!g.has(k)) g.set(k, { tamanho: embMap[r.embalagem_id]?.tamanho, ordem: embMap[r.embalagem_id]?.ordem ?? 0, motivo: motMap[r.motivo_id]?.nome, qtd: 0, custo: 0 });
-    const o = g.get(k); o.qtd += r.qtdRateada; o.custo += r.custoRateado;
-  }
-  return [...g.values()].sort((a, b) => a.ordem - b.ordem || b.custo - a.custo);
+  const add = (embalagem_id, motivo_id, qReg, cReg, qEst, cEst) => {
+    const k = embalagem_id + '|' + motivo_id;
+    if (!g.has(k)) g.set(k, { tamanho: embMap[embalagem_id]?.tamanho, ordem: embMap[embalagem_id]?.ordem ?? 0, motivo: motMap[motivo_id]?.nome, qtd: 0, custo: 0, qtdRegistrada: 0, custoRegistrado: 0, qtdEstimada: 0, custoEstimado: 0 });
+    const o = g.get(k);
+    o.qtdRegistrada += qReg; o.custoRegistrado += cReg; o.qtdEstimada += qEst; o.custoEstimado += cEst;
+    o.qtd = o.qtdRegistrada + o.qtdEstimada; o.custo = o.custoRegistrado + o.custoEstimado;
+  };
+  for (const r of rat) add(r.embalagem_id, r.motivo_id, r.qtdRegistrada ?? r.qtdRateada ?? 0, r.custoRegistrado ?? r.custoRateado ?? 0, 0, 0);
+  for (const r of rat.estimados || []) add(r.embalagem_id, r.motivo_id, 0, 0, r.qtd, r.custo);
+  return [...g.values()].filter((r) => r.qtd > 1e-9 || r.custo > 1e-9).sort((a, b) => a.ordem - b.ordem || b.custo - a.custo);
 }
 
 export const brl = (v) => (v === null || v === undefined || isNaN(v) ? '–' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
@@ -221,10 +289,11 @@ export function normalizarTamanho(v) {
     .replace(/(\d)\s*[xX×]\s*(\d)/g, '$1 × $2');
 }
 
-// Relatório de um dia: descarte por tamanho + motivos e peças.
-// Motivos: para cada tamanho, usa o PSO lançado com a data do dia (real); se o tamanho não tiver PSO no dia,
-// usa a proporção do PSO do mês inteiro (estimado); sem PSO nenhum, vai para "Sem PSO".
-export function relatorioDia(iso, diarioMes, psoMes, embalagens, motMap, fMap = {}) {
+// Relatório de um dia: descarte por tamanho + motivos e peças, com a
+// mesma regra do rateio (registrado pelo PSO do dia até 30 peças, resto
+// estimado pelos últimos 7 dias com PSO do tamanho, sem histórico =
+// "Sem classificação"; legado sem data = rateio mensal registrado).
+export function relatorioDia(iso, diarioMes, psoMes, embalagens, motMap, fMap = {}, historico = []) {
   const norm = (s) => (s || '').trim().replace(/\s+/g, ' ');
   const linhas = diarioMes.filter((r) => r.data === iso);
   const tam = embalagens.map((e) => {
@@ -235,24 +304,38 @@ export function relatorioDia(iso, diarioMes, psoMes, embalagens, motMap, fMap = 
   }).filter((t) => t && t.q > 0);
   const q = tam.reduce((t, x) => t + x.q, 0), c = tam.reduce((t, x) => t + x.c, 0);
   const psoDia = psoMes.filter((p) => p.data === iso);
+  const rat = rateio(psoMes, linhas, historico);
   const mot = {}, pec = {};
-  let qEst = 0, cEst = 0;
-  for (const t of tam) {
-    let ps = psoDia.filter((p) => p.embalagem_id === t.id); t.fonte = 'dia';
-    if (!ps.length) { ps = psoMes.filter((p) => p.embalagem_id === t.id); t.fonte = ps.length ? 'mes' : 'sem'; }
-    if (t.fonte === 'mes') { qEst += t.q; cEst += t.c; }
-    const tot = ps.reduce((s, p) => s + Number(p.quantidade || 0), 0);
-    if (!tot) { const o = (mot['Sem PSO para o tamanho'] ||= { nome: 'Sem PSO para o tamanho', q: 0, c: 0, pecas: 0 }); o.q += t.q; o.c += t.c; continue; }
-    for (const p of ps) {
-      const sh = Number(p.quantidade) / tot, mn = motMap[p.motivo_id]?.nome || '—';
-      const o = (mot[mn] ||= { nome: mn, q: 0, c: 0, pecas: 0 }); o.q += sh * t.q; o.c += sh * t.c; if (t.fonte === 'dia') o.pecas += Number(p.quantidade);
-      const cn = norm(p.corte), ck = cn.toLowerCase();
-      const pc = (pec[ck] ||= { nome: cn, q: 0, c: 0, pecas: 0, mot: {} }); pc.q += sh * t.q; pc.c += sh * t.c; if (t.fonte === 'dia') pc.pecas += Number(p.quantidade);
-      const pm = (pc.mot[mn] ||= { nome: mn, q: 0, c: 0 }); pm.q += sh * t.q; pm.c += sh * t.c;
-    }
+  const addMot = (nome, qReg, cReg, qEst, cEst, pecas = 0) => {
+    const o = (mot[nome] ||= { nome, q: 0, c: 0, pecas: 0, qReg: 0, cReg: 0, qEst: 0, cEst: 0 });
+    o.qReg += qReg; o.cReg += cReg; o.qEst += qEst; o.cEst += cEst; o.pecas += pecas;
+    o.q = o.qReg + o.qEst; o.c = o.cReg + o.cEst;
+  };
+  const addPec = (corte, nomeMotivo, qReg, cReg, qEst, cEst, pecas = 0) => {
+    const cn = norm(corte); if (!cn) return;
+    const o = (pec[cn.toLowerCase()] ||= { nome: cn, q: 0, c: 0, pecas: 0, qReg: 0, cReg: 0, qEst: 0, cEst: 0, mot: {} });
+    o.qReg += qReg; o.cReg += cReg; o.qEst += qEst; o.cEst += cEst; o.pecas += pecas;
+    o.q = o.qReg + o.qEst; o.c = o.cReg + o.cEst;
+    const pm = (o.mot[nomeMotivo] ||= { nome: nomeMotivo, q: 0, c: 0 }); pm.q += qReg + qEst; pm.c += cReg + cEst;
+  };
+  for (const r of rat) {
+    if (!r.qtdRegistrada && !r.custoRegistrado) continue;
+    const mn = motMap[r.motivo_id]?.nome || '—';
+    const pecas = r.data === iso ? Number(r.quantidade || 0) : 0;
+    addMot(mn, r.qtdRegistrada, r.custoRegistrado, 0, 0, pecas);
+    addPec(r.corte, mn, r.qtdRegistrada, r.custoRegistrado, 0, 0, pecas);
   }
+  for (const r of rat.estimados || []) {
+    const mn = motMap[r.motivo_id]?.nome || '—';
+    addMot(mn, 0, 0, r.qtd, r.custo);
+    addPec(r.corte, mn, 0, 0, r.qtd, r.custo);
+  }
+  let qSem = 0, cSem = 0;
+  for (const x of rat.semPso || []) { qSem += x.qtd; cSem += x.custo; addMot('Sem classificação', 0, 0, 0, 0); const o = mot['Sem classificação']; o.q += x.qtd; o.c += x.custo; o.qSem = (o.qSem || 0) + x.qtd; o.cSem = (o.cSem || 0) + x.custo; }
+  const qReg = rat.reduce((t, r) => t + (r.qtdRegistrada || 0), 0), cReg = rat.reduce((t, r) => t + (r.custoRegistrado || 0), 0);
+  const qEst = (rat.estimados || []).reduce((t, r) => t + r.qtd, 0), cEst = (rat.estimados || []).reduce((t, r) => t + r.custo, 0);
   const pecas = Object.values(pec).map((o) => ({ ...o, top: Object.values(o.mot).sort((a, b) => b.c - a.c)[0] })).sort((a, b) => b.c - a.c);
-  return { iso, tam, q, c, motivos: Object.values(mot).sort((a, b) => b.c - a.c), pecas, psoDia, pecasPso: psoDia.reduce((s, p) => s + Number(p.quantidade || 0), 0), qEst, cEst };
+  return { iso, tam, q, c, motivos: Object.values(mot).sort((a, b) => b.c - a.c), pecas, psoDia, pecasPso: psoDia.reduce((s, p) => s + Number(p.quantidade || 0), 0), qEst, cEst, qReg, cReg, qSem, cSem };
 }
 
 // Texto curto para mandar no WhatsApp
@@ -272,6 +355,6 @@ export function textoRelatorioDia(R, { media = null, mediaQ = null, acumulado = 
     for (const p of R.pecas.slice(0, 3)) L.push(`• ${p.nome}: ${brl(p.c)} · motivo principal ${p.top?.nome}`);
   }
   if (acumulado != null) L.push('', `Acumulado do mês: ${brl(acumulado)}`);
-  if (R.qEst) L.push('', `Obs.: ${num(R.qEst)} embalagens de tamanhos sem PSO no dia foram distribuídas pela proporção do mês.`);
+  if (R.qEst || R.qSem) L.push('', `Obs.: registrado ${num(R.qReg || 0)} · estimado pela média dos dias anteriores ${num(R.qEst || 0)}${R.qSem ? ` · sem classificação ${num(R.qSem)}` : ''} embalagens.`);
   return L.join('\n');
 }

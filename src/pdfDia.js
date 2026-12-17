@@ -75,7 +75,7 @@ export function gerarPdfDia(R, ctx = {}) {
   const maxM = Math.max(0, ...R.motivos.map((m) => m.c));
   autoTable(doc, { ...base, startY: y + 2.5,
     head: [['Motivo', '', 'Embalagens', 'Valor', '%']],
-    body: R.motivos.map((m) => [m.nome, '', num(m.q), brl(m.c), num(R.c ? (m.c / R.c) * 100 : 0, 0) + '%']),
+    body: R.motivos.map((m) => [`${m.nome}\nregistrado ${num(m.qReg || 0)} · estimado ${num(m.qEst || 0)}${m.qSem ? ` · sem classificação ${num(m.qSem)}` : ''}`, '', num(m.q), brl(m.c), num(R.c ? (m.c / R.c) * 100 : 0, 0) + '%']),
     foot: [['Total', '', num(R.q), brl(R.c), '100%']],
     columnStyles: { 0: { cellWidth: 62 }, 1: { cellWidth: 52 }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } },
     didParseCell: (d) => { if (d.section !== 'body' && d.column.index >= 2) d.cell.styles.halign = 'right'; },
@@ -104,9 +104,8 @@ export function gerarPdfDia(R, ctx = {}) {
 
   // Rodapé
   doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...MU);
-  const notas = ['Embalagens e valor por motivo: o descarte de cada tamanho é dividido pelos motivos na proporção das peças do PSO do dia.'];
-  if (R.qEst) notas.push(`${num(R.qEst)} embalagens de tamanhos sem PSO no dia seguem a proporção do PSO do mês.`);
-  if (R.motivos.some((m) => m.nome.startsWith('Sem PSO'))) notas.push('"Sem PSO para o tamanho": tamanho sem nenhuma peça lançada no PSO do mês.');
+  const notas = [`Registrado ${num(R.qReg || 0)} · estimado ${num(R.qEst || 0)}${R.qSem ? ` · sem classificação ${num(R.qSem)}` : ''} embalagens.`];
+  notas.push('Estimado pela média dos motivos dos dias anteriores quando o PSO do dia é pequeno ou não existe.');
   if (ctx.acumulado != null) notas.push(`Acumulado do mês até este dia: ${brl(ctx.acumulado)}.`);
   doc.text(doc.splitTextToSize(notas.join(' '), CW), M, Math.min(y + 2, 282));
   const np = doc.getNumberOfPages();
