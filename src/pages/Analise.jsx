@@ -213,7 +213,7 @@ export default function Analise() {
     ['Dias lançados', A.nDias, B.nDias, num, ambosFechados],
     ['Média/dia (embalagens)', A.nDias ? A.qtd / A.nDias : 0, B.nDias ? B.qtd / B.nDias : 0, (v) => num(v, 1)],
     ['Média/dia (R$)', A.nDias ? A.custo / A.nDias : 0, B.nDias ? B.custo / B.nDias : 0, brl],
-    ['Peças que voltaram (PSO)', A.totPecas, B.totPecas, num],
+    ['Peças que voltaram (PSO)', A.totPecas, B.totPecas, num, ambosFechados],
   ];
   const optsMes = Array.from({ length: Math.max(nMeses, 12) }, (_, i) => shiftKey(mes, -i));
 
