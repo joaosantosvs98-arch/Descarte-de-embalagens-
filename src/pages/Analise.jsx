@@ -204,12 +204,13 @@ export default function Analise() {
   const comDados = Object.values(meses).filter((m) => m.nDias).map((m) => m.key).sort();
   const A = meses[cmpA && meses[cmpA] ? cmpA : shiftKey(mes, -1)] , B = meses[cmpB && meses[cmpB] ? cmpB : mes];
   const top = (arr, f) => [...arr].sort((a, b) => f(b) - f(a))[0];
+  // Totais só levam variação com os dois meses fechados: um mês incompleto
+  // (poucos dias lançados) sempre parece menor que um mês cheio.
+  const ambosFechados = A.key < mesAtual() && B.key < mesAtual();
   const linhasCmp = [
-    // Totais não levam variação: um mês incompleto (poucos dias lançados)
-    // sempre parece menor que um mês cheio. A comparação é pela média/dia.
-    ['Embalagens descartadas', A.qtd, B.qtd, num, false],
-    ['Custo do descarte', A.custo, B.custo, brl, false],
-    ['Dias lançados', A.nDias, B.nDias, num, false],
+    ['Embalagens descartadas', A.qtd, B.qtd, num, ambosFechados],
+    ['Custo do descarte', A.custo, B.custo, brl, ambosFechados],
+    ['Dias lançados', A.nDias, B.nDias, num, ambosFechados],
     ['Média/dia (embalagens)', A.nDias ? A.qtd / A.nDias : 0, B.nDias ? B.qtd / B.nDias : 0, (v) => num(v, 1)],
     ['Média/dia (R$)', A.nDias ? A.custo / A.nDias : 0, B.nDias ? B.custo / B.nDias : 0, brl],
     ['Peças que voltaram (PSO)', A.totPecas, B.totPecas, num],
@@ -399,7 +400,9 @@ export default function Analise() {
             </tbody>
           </table></div>
           {(!A.nDias || !B.nDias) && <p className="tiny muted">Um dos meses ainda não tem lançamentos. A comparação completa aparece quando os dois tiverem dados.</p>}
-          <p className="tiny muted">A variação é mostrada só na média/dia: os totais de um mês incompleto não são comparáveis com os de um mês cheio.</p>
+          {ambosFechados
+            ? <p className="tiny muted">Os dois meses estão fechados, então a variação dos totais também aparece.</p>
+            : <p className="tiny muted">A variação dos totais só aparece com os dois meses fechados: um mês incompleto não é comparável com um mês cheio. Enquanto isso, compare pela média/dia.</p>}
         </div>
       </>}
     </div>
